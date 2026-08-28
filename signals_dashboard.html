@@ -571,8 +571,9 @@
     <div class="card breakdown-card" style="margin-bottom:18px; animation-delay:150ms;">
       <h3>Live strategy weighting</h3>
       <div class="sub" style="margin-bottom:10px;">
-        Strategies that are actually hitting target count for more in the confluence score;
-        strategies quietly losing count for less. Down-weight only — never auto-disabled.
+        Live per-strategy expectancy, tracked from closed trades. No longer feeds a
+        confluence score (removed 2026-08-28 — proven non-predictive); still backs the
+        proven-edge send gate per (symbol, strategy) pair. Down-weight only — never auto-disabled.
       </div>
       <div id="strategyPerf"></div>
     </div>
@@ -709,6 +710,12 @@
   // silently overriding what the math actually says happened.
   const BREAKEVEN_R_BAND = 0.1;
 
+  // 2026-08-28: must track src/utils/scoring.py's MAX_SCORE. Dropped from 100
+  // to 24 when confluence/diversity/rr/trend/session/regime were zero-weighted
+  // out of the score (audit found no predictive value) — only the live symbol
+  // multiplier and the anti-stacking penalty remain.
+  const SCORE_MAX = 24;
+
   function outcomeBadgeInfo(r) {
     if (r.outcome === 'hit_tp') return { cls: 'badge-hit_tp', label: '✓ Hit target' };
     if (r.outcome === 'hit_sl') {
@@ -807,10 +814,13 @@
 
       const tdScore = document.createElement('td'); tdScore.className = 'score-cell';
       const scoreNum = document.createElement('div'); scoreNum.className = 'score-num';
-      scoreNum.textContent = fmtNum(r.score, 0) + '/100 ' + (r.tier || '');
+      // 2026-08-28: score scale dropped from 0-100 to 0-24 (src/utils/scoring.py
+      // MAX_SCORE, after stripping non-predictive components) — SCORE_MAX here
+      // must track that constant, not be re-derived from data.
+      scoreNum.textContent = fmtNum(r.score, 0) + '/' + SCORE_MAX + ' ' + (r.tier || '');
       const meter = document.createElement('div'); meter.className = 'meter';
       const fill = document.createElement('div'); fill.className = 'meter-fill';
-      fill.style.width = Math.max(0, Math.min(100, r.score)) + '%';
+      fill.style.width = Math.max(0, Math.min(100, (r.score / SCORE_MAX) * 100)) + '%';
       meter.appendChild(fill);
       tdScore.appendChild(scoreNum); tdScore.appendChild(meter);
 

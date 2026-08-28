@@ -53,6 +53,7 @@ from src.utils.scoring import (
     NEAR_MISS_LOG_THRESHOLD,
     MIN_RR_HARD_FLOOR,
     MAX_RR_SANITY_CEILING,
+    MAX_SCORE,
 )
 from src.utils import signal_log
 from src.utils import strategy_performance
@@ -415,17 +416,21 @@ def _build_message(
     trend_emoji = {"uptrend": "📈", "downtrend": "📉", "ranging": "↔️"}.get(daily_trend, "")
     daily_str = f"{trend_emoji} {daily_trend.capitalize()}" if daily_trend != "unknown" else "N/A"
 
+    # 2026-08-28: confluence/diversity/rr/trend/session/regime are zero-weighted
+    # in scoring.py now (see that module) — only symbol + stacking_penalty
+    # actually drive score.total, so that's what's worth showing here. The
+    # informational trend/session/regime labels lower in this message are
+    # unaffected (context, not score inputs).
     bd = score.breakdown
     score_line = (
-        f"confluence {bd['confluence']:.0f} · diversity {bd['diversity']:.0f} · "
-        f"R:R {bd['rr']:.0f} · trend {bd['trend']:.0f} · session {bd['session']:.0f} · "
-        f"regime {bd['regime']:.0f}"
+        f"symbol {bd['symbol']:.0f}"
+        + (f" · stacking penalty {bd['stacking_penalty']:.0f}" if bd["stacking_penalty"] else "")
     )
 
     msg = (
         f"\U0001f194 <b>Trade #{trade_id}</b>\n"
         f"<b>{arrow} — {_esc(symbol)}</b>  {score.tier}\n"
-        f"<b>Score: {score.total:.0f}/100</b> — {n} method{'s' if n != 1 else ''} agree: "
+        f"<b>Score: {score.total:.0f}/{MAX_SCORE:.0f}</b> — {n} method{'s' if n != 1 else ''} agree: "
         f"{_esc(strat_list)}\n"
         f"<i>{_esc(score_line)}</i>\n\n"
         f"Entry:  <code>{entry:.5f}</code>\n"
@@ -726,7 +731,7 @@ def main() -> None:
     tg.send(
         "✅ Signal bot started\n"
         f"Watching: {', '.join(SYMBOLS)}\n"
-        f"{len(strategies)} strategies | Score-based (min {MIN_SCORE_TO_SEND:.0f}/100 to send) | "
+        f"{len(strategies)} strategies | Score-based (min {MIN_SCORE_TO_SEND:.0f}/{MAX_SCORE:.0f} to send) | "
         f"Freshness: {FRESHNESS_MINS}min | Morning digest: {DIGEST_HOUR_LOCAL}:00 IL"
     )
     logger.info(f"Started. symbols={SYMBOLS}")

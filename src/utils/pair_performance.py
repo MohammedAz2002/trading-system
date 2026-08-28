@@ -16,6 +16,19 @@ the worst-performing band in the whole dataset (18-23%), so using it to bypass
 the pair-edge requirement would have let the exact signals this gate exists to
 stop back in.
 
+2026-08-28: found `is_proven_edge` was gating on win_rate alone while this
+class's own `expectancy_r` field (computed right here, already used for the
+multiplier) sat unused for the pass/fail decision — the exact same class of
+mistake as the 2026-08-12 RR-curve fix (win rate without regard to reward:risk
+isn't edge). Confirmed live against signals.db: 12 (symbol, strategy) pairs
+with n>=10 were clearing win_rate>=0.42 while running NEGATIVE expectancy
+(e.g. MarketStructure/BTC: 50% win, -0.216R avg; VolumeBreakout/BTC: 50% win,
+-0.253R avg) — meaning this gate was letting money-losing pairs straight
+through as "proven." Switched the criterion to expectancy_r itself, which is
+what "edge" actually means; PAIR_EDGE_MIN_WIN_RATE is kept only as a
+documented historical reference for the grid-search context above, no longer
+read by get_performance().
+
 Deliberately does NOT block on "no data yet" or "proven bad" alone — only
 "never proven good" blocks a send. A symbol/strategy combo under
 MIN_SAMPLE_SIZE trades is simply not asked to gate anything (same neutral
@@ -43,16 +56,20 @@ from src.utils.risk_manager import RiskManager
 # for boosts), just not one so strict it blocks most of the book by default.
 MIN_SAMPLE_SIZE = 10
 
-# 2026-08-07: 0.45 -> 0.42. Chosen from a grid search (module docstring) where
-# win rate stayed flat around 49-51% across every (sample floor, bar)
-# combination tested — the bar itself wasn't the volume bottleneck, the
-# sample floor was (see MIN_SAMPLE_SIZE above), so there was no accuracy cost
-# to loosening it slightly alongside the floor. Still meaningfully above the
-# ~38-40% unfiltered baseline. Revisit both constants again in a few more
-# days once the 2026-08-04/05/07 strategy fixes (trend filter, symbol/pair
-# scoring, new BBSqueezeBreakout strategy) have enough closed trades under
-# them specifically to judge on their own terms, not blended with older data.
+# 2026-08-07: 0.45 -> 0.42, back when this was a win_rate bar. Kept only as a
+# documented historical reference for the grid-search context above — no
+# longer read by get_performance() as of the 2026-08-28 expectancy fix below.
 PAIR_EDGE_MIN_WIN_RATE = 0.42
+
+# 2026-08-28: the real proven-edge bar. A pair needs to have actually made
+# money on average, not just cleared 50% of trades — a strategy can hit 50%+
+# win rate and still lose (bigger losers than winners), which is exactly what
+# was slipping through under the old win_rate-only gate (see module
+# docstring). 0.10R is a deliberately modest bar — "meaningfully positive,
+# not just barely above zero" — not a re-derived optimum; revisit with a
+# fresh grid search once enough trades have closed under this criterion to
+# judge it on its own terms, same as PAIR_EDGE_MIN_WIN_RATE originally was.
+PAIR_EDGE_MIN_EXPECTANCY = 0.10
 
 MULTIPLIER_MIN = 0.3
 MULTIPLIER_MAX = 1.5
@@ -67,7 +84,7 @@ class PairPerformance:
     win_rate: float
     expectancy_r: float
     multiplier: float
-    is_proven_edge: bool   # trades>=MIN_SAMPLE_SIZE and win_rate>=PAIR_EDGE_MIN_WIN_RATE
+    is_proven_edge: bool   # trades>=MIN_SAMPLE_SIZE and expectancy_r>=PAIR_EDGE_MIN_EXPECTANCY
 
 
 def _closed_trades_for(symbol: str, strategy: str) -> list[dict]:
@@ -118,7 +135,7 @@ def get_performance(symbol: str, strategy: str) -> PairPerformance:
     return PairPerformance(
         symbol=symbol, strategy=strategy, trades=n, win_rate=win_rate,
         expectancy_r=round(expectancy, 3), multiplier=multiplier,
-        is_proven_edge=win_rate >= PAIR_EDGE_MIN_WIN_RATE,
+        is_proven_edge=expectancy >= PAIR_EDGE_MIN_EXPECTANCY,
     )
 
 

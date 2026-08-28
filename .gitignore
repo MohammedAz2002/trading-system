@@ -1,0 +1,42 @@
+# Environment
+.env
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Logs
+logs/
+*.log
+
+# Data cache
+data/
+
+# Runtime state / generated output — not source, changes every cycle
+signals.db
+signals.db-wal
+signals.db-shm
+signals_archive_*.db
+dashboard_data.json
+news_digest.json
+matrix_export*.json
+scratch_matrix.json
+locks/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Distribution
+dist/
+build/
+*.egg-info/

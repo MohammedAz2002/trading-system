@@ -1,0 +1,26 @@
+# Data
+yfinance>=0.2.40
+pandas>=2.1.4
+numpy>=1.26.4
+
+# HTTP / Telegram
+requests>=2.31.0
+
+# Dashboard
+flask>=3.0.0
+flask-cors>=4.0.0
+
+# Gemini news analysis (google-genai, NOT the deprecated google-generativeai — needed
+# for Google Search grounding so news is real, not model-hallucinated)
+google-genai>=1.0.0
+tenacity>=8.2.3
+
+# Utilities
+python-dotenv>=1.0.1
+loguru>=0.7.2
+pytz>=2024.1
+schedule>=1.2.1
+
+# Testing
+pytest>=7.0
+pytest-asyncio>=0.21

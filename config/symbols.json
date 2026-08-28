@@ -1,0 +1,37 @@
+{
+  "stocks": [
+    {"symbol": "AAPL",  "exchange": "SMART", "currency": "USD", "description": "Apple Inc."},
+    {"symbol": "MSFT",  "exchange": "SMART", "currency": "USD", "description": "Microsoft"},
+    {"symbol": "NVDA",  "exchange": "SMART", "currency": "USD", "description": "NVIDIA"},
+    {"symbol": "TSLA",  "exchange": "SMART", "currency": "USD", "description": "Tesla"},
+    {"symbol": "AMD",   "exchange": "SMART", "currency": "USD", "description": "AMD"},
+    {"symbol": "GOOGL", "exchange": "SMART", "currency": "USD", "description": "Alphabet"},
+    {"symbol": "AMZN",  "exchange": "SMART", "currency": "USD", "description": "Amazon"},
+    {"symbol": "META",  "exchange": "SMART", "currency": "USD", "description": "Meta Platforms"}
+  ],
+  "etfs": [
+    {"symbol": "SPY",  "exchange": "SMART", "currency": "USD", "description": "S&P 500 ETF"},
+    {"symbol": "QQQ",  "exchange": "SMART", "currency": "USD", "description": "Nasdaq 100 ETF"},
+    {"symbol": "DIA",  "exchange": "SMART", "currency": "USD", "description": "Dow Jones ETF"},
+    {"symbol": "IWM",  "exchange": "SMART", "currency": "USD", "description": "Russell 2000 ETF"},
+    {"symbol": "XLF",  "exchange": "SMART", "currency": "USD", "description": "Financials ETF"},
+    {"symbol": "XLE",  "exchange": "SMART", "currency": "USD", "description": "Energy ETF"},
+    {"symbol": "XLK",  "exchange": "SMART", "currency": "USD", "description": "Technology ETF"},
+    {"symbol": "VXX",  "exchange": "SMART", "currency": "USD", "description": "Volatility ETF"}
+  ],
+  "forex": [
+    {"symbol": "EURUSD", "description": "Euro / US Dollar"},
+    {"symbol": "GBPUSD", "description": "British Pound / US Dollar"},
+    {"symbol": "USDJPY", "description": "US Dollar / Japanese Yen"},
+    {"symbol": "AUDUSD", "description": "Australian Dollar / US Dollar"},
+    {"symbol": "USDCAD", "description": "US Dollar / Canadian Dollar"}
+  ],
+  "disabled": [
+    {"symbol": "XAUUSD", "description": "Gold spot — contract definition needs verification"},
+    {"symbol": "XAGUSD", "description": "Silver spot — contract definition needs verification"},
+    {"symbol": "CL",     "description": "Crude Oil future — contract definition needs verification"},
+    {"symbol": "NG",     "description": "Natural Gas future — contract definition needs verification"},
+    {"symbol": "BTC",    "description": "Bitcoin — AGGTRADES / PAXOS routing needs verification"},
+    {"symbol": "ETH",    "description": "Ethereum — AGGTRADES / PAXOS routing needs verification"}
+  ]
+}

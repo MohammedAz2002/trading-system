@@ -12,8 +12,9 @@ __pycache__/
 logs/
 *.log
 
-# Data cache
-data/
+# Data cache (root-level only — unanchored "data/" was also matching
+# src/data/, silently excluding yahoo_data.py etc. from version control)
+/data/
 
 # Runtime state / generated output — not source, changes every cycle
 signals.db

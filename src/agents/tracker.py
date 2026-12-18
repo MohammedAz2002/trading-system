@@ -23,10 +23,11 @@ from typing import Optional
 from src.agents import analytics
 from src.utils import signal_log
 from src.utils.logger import get_logger
+from src.utils.paths import data_path
 
 logger = get_logger("tracker")
 
-HISTORY_FILE = Path(__file__).parent.parent.parent / "tracker_history.json"
+HISTORY_FILE = data_path("tracker_history.json")
 
 _MAX_ROWS = 5000   # same scan depth the live performance modules use
 

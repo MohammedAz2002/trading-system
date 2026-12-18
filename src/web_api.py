@@ -25,6 +25,7 @@ from src.data.database import Database
 from src.models.news_analyzer import NewsAnalyzer
 from src.utils.filters import TradingFilters
 from src.utils.logger import get_logger
+from src.utils.paths import data_path
 from src.strategies.trend_following import TrendFollowingStrategy
 from src.strategies.mean_reversion import MeanReversionStrategy
 from src.strategies.breakout import BreakoutStrategy
@@ -51,7 +52,7 @@ app = Flask(__name__)
 CORS(app)
 
 _ROOT = Path(__file__).parent.parent
-_DATA_FILE = _ROOT / "dashboard_data.json"
+_DATA_FILE = data_path("dashboard_data.json")
 
 # Shared state — written by background thread, read by Flask routes
 _dashboard_data: dict = {"connected": False, "timestamp": None}

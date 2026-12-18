@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import Optional
 
 from src.utils.logger import get_logger
+from src.utils.paths import data_path
 
 logger = get_logger("heartbeat")
 
-HEARTBEAT_FILE = Path(__file__).parent.parent.parent / "heartbeat.json"
+HEARTBEAT_FILE = data_path("heartbeat.json")
 
 
 def beat(component: str = "main_signals", extra: Optional[dict] = None,

@@ -28,6 +28,10 @@ optimizer_recommendations.json
 agent_state.json
 heartbeat.json
 heartbeat.tmp
+
+# The seed DB is intentionally tracked (used to bootstrap a fresh cloud volume).
+!seed/
+!seed/signals.db
 matrix_export*.json
 scratch_matrix.json
 locks/

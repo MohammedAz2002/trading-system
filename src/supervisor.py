@@ -31,6 +31,7 @@ import time
 from dataclasses import dataclass, field
 
 from src.utils import heartbeat
+from src.utils import paths
 from src.utils import telegram_notifier as tg
 from src.utils.logger import get_logger, setup_logging
 
@@ -158,6 +159,12 @@ def _install_signal_handlers() -> None:
 def main() -> None:
     setup_logging(level="INFO", log_file="logs/supervisor.log")
     _install_signal_handlers()
+
+    # First boot on a fresh (cloud) data volume: seed the DB from the repo copy
+    # so the bot starts with real history instead of a dead empty database.
+    if paths.ensure_seeded():
+        logger.info(f"Seeded signals.db from repo into {paths.DATA_DIR}")
+
     children = {name: Child(name=name, argv=argv) for name, argv in _CHILDREN.items()}
 
     tg.send(f"🟢 <b>Supervisor online</b> — keeping {', '.join(children)} running 24/7.\n"

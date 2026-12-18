@@ -30,10 +30,11 @@ from typing import Optional
 
 from src.agents import analytics
 from src.utils.logger import get_logger
+from src.utils.paths import data_path
 
 logger = get_logger("optimizer")
 
-RECOMMENDATIONS_FILE = Path(__file__).parent.parent.parent / "optimizer_recommendations.json"
+RECOMMENDATIONS_FILE = data_path("optimizer_recommendations.json")
 
 # Evidence bars for a recommendation to fire. Deliberately higher n than the live
 # gates use, because a backtest produces far more trades and a config change

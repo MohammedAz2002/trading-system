@@ -12,10 +12,11 @@ from pathlib import Path
 from typing import Optional
 
 from src.utils.logger import get_logger
+from src.utils.paths import data_path
 
 logger = get_logger("signal_log")
 
-DB_PATH = Path(__file__).parent.parent.parent / "signals.db"
+DB_PATH = data_path("signals.db")
 
 _EXPIRE_SECONDS = 96 * 3600  # auto-expire open signals with no TP/SL hit after 96h
 # (was 48h when entries ran on 15m bars with ~half-sized ATR targets — 1h-bar

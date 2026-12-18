@@ -24,6 +24,28 @@ A health check is available at `GET /api/health` on port 5050 — it returns HTT
 **503** (not 200) when the engine's heartbeat is stale, so any uptime monitor can
 watch it.
 
+## Persistence — DO THIS or the bot forgets everything ⚠️
+
+The bot's whole intelligence lives in `signals.db` (trade history, the proven-edge
+gate, the agents' learning). On most hosts the container filesystem is **ephemeral**
+— wiped on every redeploy/restart. Two consequences if you skip this:
+
+1. the DB resets to empty on each restart, and
+2. an empty DB **deadlocks sending** (the proven-edge gate needs closed trades, and
+   with none nothing sends, so nothing ever closes).
+
+The fix is built in:
+
+- All data files live under one folder, set by the **`DATA_DIR`** env var
+  (default: project root, for local runs).
+- A **persistent volume** mounted at that folder keeps them across restarts.
+- On first boot the supervisor **seeds** `signals.db` from `seed/signals.db` in the
+  repo, so a fresh volume starts with your real history (the bot sends from day one).
+
+**On Railway:** add a **Volume** to the service, mount path **`/data`**, then set
+env var **`DATA_DIR=/data`**. That's it — first deploy seeds it, and it persists
+forever after.
+
 ---
 
 ## Option A — A cheap cloud VM (most control, ~$4–6/mo)

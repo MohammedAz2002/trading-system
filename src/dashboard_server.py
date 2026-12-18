@@ -23,6 +23,7 @@ from src.config import config
 from src.data import yahoo_data
 from src.main_signals import STRATEGY_GROUPS, build_strategies
 from src.models.news_analyzer import NewsAnalyzer, load_digest, save_digest
+from src.agents import desk as agent_desk
 from src.agents import optimizer as agent_optimizer
 from src.agents import reporter as agent_reporter
 from src.agents import tracker as agent_tracker
@@ -32,6 +33,7 @@ from src.utils import strategy_performance
 from src.utils import telegram_notifier as tg
 from src.utils import trade_management
 from src.utils.logger import get_logger, setup_logging
+from src.utils.paths import data_path
 
 logger = get_logger("dashboard_server")
 
@@ -47,7 +49,7 @@ _BREAKEVEN_R_BAND = 0.1  # mirrors signals_dashboard.html's JS constant of the s
 _AGENTS_TICK_SECONDS = 3600
 _REPORT_UTC_HOUR = 6          # send the daily performance report after this UTC hour
 _OPTIMIZER_EVERY_DAYS = 7
-_STATE_FILE = _ROOT / "agent_state.json"
+_STATE_FILE = data_path("agent_state.json")
 _optimizer_running = threading.Event()
 
 # Engine is considered unhealthy if it hasn't stamped a heartbeat in this long
@@ -145,6 +147,19 @@ def api_tracker_history():
 @app.route("/api/tracker/equity")
 def api_tracker_equity():
     return jsonify(agent_tracker.equity_curve())
+
+
+@app.route("/api/desk")
+def api_desk():
+    """The latest daily Desk briefing (last sent). Read-only."""
+    return jsonify(agent_desk.load_briefing())
+
+
+@app.route("/api/desk/run", methods=["POST"])
+def api_desk_run():
+    """Build and send a fresh Desk briefing to Telegram right now ('brief me')."""
+    b = agent_desk.run_daily(notify=True)
+    return (jsonify(b), 200) if b else (jsonify({"status": "failed"}), 500)
 
 
 @app.route("/api/optimizer/recommendations")
@@ -331,9 +346,11 @@ def _agents_tick() -> None:
     except Exception as exc:
         logger.error(f"Tracker snapshot failed: {exc}")
 
-    # Reporter: one performance briefing per day, after _REPORT_UTC_HOUR.
+    # The Desk: one consolidated daily briefing (performance + risk + open trades
+    # + strategy/weak-points + macro) per day, after _REPORT_UTC_HOUR. Replaces the
+    # old separate performance report and optimizer blast with a single message.
     if now.hour >= _REPORT_UTC_HOUR and state.get("last_report_date") != today:
-        if agent_reporter.send_daily_report():
+        if agent_desk.run_daily():
             state["last_report_date"] = today
             _save_state(state)
 
@@ -349,7 +366,9 @@ def _agents_tick() -> None:
     if due and now.hour >= _REPORT_UTC_HOUR and not _optimizer_running.is_set():
         state["last_optimizer_date"] = today
         _save_state(state)
-        threading.Thread(target=_run_optimizer_once, kwargs={"notify": True}, daemon=True).start()
+        # notify=False: the Desk briefing surfaces the recommendations now, so the
+        # optimizer just refreshes its file silently instead of sending its own message.
+        threading.Thread(target=_run_optimizer_once, kwargs={"notify": False}, daemon=True).start()
 
 
 def _agents_loop() -> None:

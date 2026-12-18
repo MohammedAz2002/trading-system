@@ -26,6 +26,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 
 from src.config import Config
 from src.utils.logger import get_logger
+from src.utils.paths import data_path
 
 logger = get_logger("news_analyzer")
 
@@ -39,7 +40,7 @@ logger = get_logger("news_analyzer")
 MAX_DIGEST_ITEMS = 5
 MIN_DIGEST_CONFIDENCE = 5
 
-DIGEST_FILE = Path(__file__).parent.parent.parent / "news_digest.json"
+DIGEST_FILE = data_path("news_digest.json")
 
 _PROMPT_TEMPLATE = """\
 Today's real date is {date} ({weekday}), UTC. You have a Google Search tool — use it to look \

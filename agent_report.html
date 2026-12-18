@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Signal Bot — Agents</title>
+<style>
+  :root{
+    --bg:#0e1117; --panel:#161b22; --line:#232a33; --txt:#e6edf3; --muted:#8b949e;
+    --pos:#3fb950; --neg:#f85149; --warn:#d29922; --accent:#58a6ff;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:14px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:16px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+  header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:.2px}
+  header .sub{color:var(--muted);font-size:12px;margin-top:2px}
+  main{max-width:1180px;margin:0 auto;padding:20px 22px 60px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:22px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .stat .k{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+  .stat .v{font-size:24px;font-weight:650;margin-top:6px;font-variant-numeric:tabular-nums}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:18px}
+  .panel h2{font-size:13px;margin:0 0 12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;font-weight:650}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th,td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+  td.mono{font-family:var(--mono)}
+  .pos{color:var(--pos)} .neg{color:var(--neg)} .muted{color:var(--muted)}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:650}
+  .pill.high{background:rgba(248,81,73,.16);color:var(--neg)}
+  .pill.medium{background:rgba(210,153,34,.16);color:var(--warn)}
+  .pill.low{background:rgba(88,166,255,.14);color:var(--accent)}
+  .rec{border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin-bottom:10px;background:#0f141b}
+  .rec .t{font-weight:650;margin:6px 0 4px}
+  .rec .e{color:var(--txt)} .rec .a{color:var(--muted);margin-top:5px;font-style:italic}
+  button{background:#21262d;color:var(--txt);border:1px solid var(--line);border-radius:8px;
+    padding:8px 14px;font-size:13px;cursor:pointer;font-weight:600}
+  button:hover{border-color:var(--accent)} button:disabled{opacity:.5;cursor:default}
+  .banner{border:1px solid var(--warn);background:rgba(210,153,34,.08);color:var(--warn);
+    border-radius:8px;padding:8px 12px;margin-bottom:16px;font-size:12.5px}
+  .foot{color:var(--muted);font-size:11px;margin-top:4px}
+  svg{display:block;width:100%;height:120px}
+  a{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🤖 Signal Bot — Agents</h1>
+    <div class="sub" id="gen">Tracker · Reporter · Optimizer &nbsp;|&nbsp; <a href="/">← signals dashboard</a></div>
+  </div>
+  <div style="text-align:right">
+    <button id="optBtn" onclick="runOptimizer()">Run Optimizer</button>
+    <div class="foot" id="optStatus"></div>
+  </div>
+</header>
+<main>
+  <div class="banner">Recommend-only: the Optimizer never changes configuration or trades. It proposes; you decide.</div>
+
+  <div class="grid" id="stats"></div>
+
+  <div class="panel">
+    <h2>Equity curve (cumulative R, live closed trades)</h2>
+    <svg id="equity" viewBox="0 0 1000 120" preserveAspectRatio="none"></svg>
+    <div class="foot" id="equityFoot"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Optimizer recommendations</h2>
+    <div id="recs"><span class="muted">Loading…</span></div>
+  </div>
+
+  <div class="panel">
+    <h2>Edge by symbol</h2>
+    <div id="bySymbol"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Edge by strategy</h2>
+    <div id="byStrategy"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Score calibration — does a higher tier actually win more?</h2>
+    <div id="calibration"></div>
+  </div>
+</main>
+
+<script>
+const f = (x, d=2) => (x==null||isNaN(x)) ? "—" : Number(x).toFixed(d);
+const rcls = x => x>0 ? "pos" : (x<0 ? "neg" : "muted");
+const sgn = x => (x>0?"+":"") + f(x);
+
+async function jget(u){ const r = await fetch(u); return r.ok ? r.json() : null; }
+
+function edgeTable(rows, keyLabel){
+  if(!rows || !rows.length) return '<span class="muted">No closed trades yet.</span>';
+  let h = `<table><thead><tr><th>${keyLabel}</th><th>Trades</th><th>Win%</th><th>Expectancy</th><th>Total R</th></tr></thead><tbody>`;
+  for(const r of rows){
+    h += `<tr><td>${r.key}</td><td>${r.trades}</td><td>${(r.win_rate*100).toFixed(0)}%</td>`
+       + `<td class="mono ${rcls(r.expectancy_r)}">${sgn(r.expectancy_r)}R</td>`
+       + `<td class="mono ${rcls(r.total_r)}">${sgn(r.total_r)}R</td></tr>`;
+  }
+  return h + "</tbody></table>";
+}
+
+function renderStats(snap){
+  const o = snap.overall || {};
+  const d = snap.drift || {};
+  const cards = [
+    ["Closed trades", o.trades ?? 0, ""],
+    ["Win rate", o.trades ? (o.win_rate*100).toFixed(0)+"%" : "—", ""],
+    ["Expectancy", o.trades ? sgn(o.expectancy_r)+"R" : "—", rcls(o.expectancy_r)],
+    ["Total R", o.trades ? sgn(o.total_r)+"R" : "—", rcls(o.total_r)],
+    ["Max drawdown", o.trades ? f(o.max_r_drawdown,1)+"R" : "—", ""],
+    ["Edge trend", d.status || "—", d.status==="degrading"?"neg":(d.status==="improving"?"pos":"muted")],
+  ];
+  document.getElementById("stats").innerHTML = cards.map(c =>
+    `<div class="stat"><div class="k">${c[0]}</div><div class="v ${c[2]}">${c[1]}</div></div>`).join("");
+  document.getElementById("gen").innerHTML =
+    `Generated ${snap.generated_at ? new Date(snap.generated_at).toLocaleString() : "—"} &nbsp;|&nbsp; <a href="/">← signals dashboard</a>`;
+}
+
+function renderEquity(points){
+  const svg = document.getElementById("equity");
+  if(!points || points.length < 2){ svg.innerHTML = ""; document.getElementById("equityFoot").textContent = "Not enough closed trades yet."; return; }
+  const ys = points.map(p=>p.cum_r), min = Math.min(0,...ys), max = Math.max(0,...ys);
+  const W=1000,H=120,pad=6, span=(max-min)||1;
+  const x = i => pad + i*(W-2*pad)/(points.length-1);
+  const y = v => H-pad - (v-min)*(H-2*pad)/span;
+  let dstr = points.map((p,i)=>`${i?"L":"M"}${x(i).toFixed(1)},${y(p.cum_r).toFixed(1)}`).join(" ");
+  const last = ys[ys.length-1];
+  const col = last>=0 ? "var(--pos)" : "var(--neg)";
+  const zeroY = y(0).toFixed(1);
+  svg.innerHTML =
+    `<line x1="0" y1="${zeroY}" x2="${W}" y2="${zeroY}" stroke="var(--line)" stroke-width="1"/>`
+    + `<path d="${dstr}" fill="none" stroke="${col}" stroke-width="2"/>`;
+  document.getElementById("equityFoot").textContent =
+    `${points.length} trades · final ${sgn(last)}R · peak ${sgn(max)}R / trough ${sgn(min)}R`;
+}
+
+function renderRecs(data){
+  const el = document.getElementById("recs");
+  if(!data || !data.recommendations){ el.innerHTML = '<span class="muted">No Optimizer run yet. Click “Run Optimizer”.</span>'; return; }
+  const recs = data.recommendations;
+  let head = `<div class="foot">From ${data.trades_analyzed ?? 0} simulated trades · ${data.generated_at ? new Date(data.generated_at).toLocaleString() : ""}</div>`;
+  if(!recs.length){ el.innerHTML = head + '<p class="pos">No changes recommended — configuration looks sound.</p>'; return; }
+  el.innerHTML = head + recs.map(r =>
+    `<div class="rec"><span class="pill ${r.severity}">${r.severity}</span>`
+    + `<div class="t">${r.title}</div><div class="e">${r.evidence}</div>`
+    + (r.action?`<div class="a">→ ${r.action}</div>`:"") + `</div>`).join("");
+}
+
+function renderCalibration(cal){
+  const el = document.getElementById("calibration");
+  const t = cal && cal.by_tier || {};
+  const order = ["⭐","⭐⭐","⭐⭐⭐"];
+  const rows = order.filter(k=>t[k]).map(k=>({key:k, ...t[k]}));
+  if(!rows.length){ el.innerHTML = '<span class="muted">Not enough tiered trades yet.</span>'; return; }
+  el.innerHTML = edgeTable(rows, "Tier");
+}
+
+async function load(){
+  const [snap, equity, recs] = await Promise.all([
+    jget("/api/tracker"), jget("/api/tracker/equity"), jget("/api/optimizer/recommendations"),
+  ]);
+  if(snap){ renderStats(snap); renderCalibration(snap.calibration);
+    document.getElementById("bySymbol").innerHTML = edgeTable((snap.by_symbol||[]).slice().reverse(), "Symbol");
+    document.getElementById("byStrategy").innerHTML = edgeTable((snap.by_strategy||[]).slice().reverse(), "Strategy");
+  }
+  renderEquity(equity);
+  renderRecs(recs);
+}
+
+async function runOptimizer(){
+  const btn = document.getElementById("optBtn"), st = document.getElementById("optStatus");
+  btn.disabled = true; st.textContent = "Replaying history… (a few minutes)";
+  try{
+    const r = await fetch("/api/optimizer/run", {method:"POST"});
+    if(r.status===409){ st.textContent = "Already running…"; }
+    else { st.textContent = "Started — recommendations will appear here and in Telegram when done."; poll(); }
+  }catch(e){ st.textContent = "Failed to start."; btn.disabled=false; }
+}
+
+function poll(){
+  // refresh recommendations periodically until a newer run shows up
+  let tries=0;
+  const iv = setInterval(async ()=>{
+    tries++; const recs = await jget("/api/optimizer/recommendations"); renderRecs(recs);
+    if(tries>40){ clearInterval(iv); document.getElementById("optBtn").disabled=false;
+      document.getElementById("optStatus").textContent=""; }
+  }, 15000);
+}
+
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>

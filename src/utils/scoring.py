@@ -250,7 +250,10 @@ def _trend_points(h4_status: str) -> float:
 
 
 def _session_points(session_quality: str) -> float:
-    return _SESSION_POINTS.get(session_quality, 5.0)
+    # Default 0.0 (not 5.0): the session component is zeroed (see module
+    # docstring), so an unrecognised quality label must not silently inject
+    # phantom points that break the MAX_SCORE==_SYMBOL_MAX invariant.
+    return _SESSION_POINTS.get(session_quality, 0.0)
 
 
 def _regime_points(strat_names: list[str], regime: Optional[MarketRegime]) -> float:

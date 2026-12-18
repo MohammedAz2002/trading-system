@@ -1,1 +1,1 @@
-worker: python -m src.main_signals
+worker: python -m src.supervisor

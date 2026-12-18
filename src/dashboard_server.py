@@ -10,9 +10,10 @@ Then open http://localhost:5050
 """
 
 import asyncio
+import json
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import Flask, jsonify, send_file
@@ -22,6 +23,10 @@ from src.config import config
 from src.data import yahoo_data
 from src.main_signals import STRATEGY_GROUPS, build_strategies
 from src.models.news_analyzer import NewsAnalyzer, load_digest, save_digest
+from src.agents import optimizer as agent_optimizer
+from src.agents import reporter as agent_reporter
+from src.agents import tracker as agent_tracker
+from src.utils import heartbeat
 from src.utils import signal_log
 from src.utils import strategy_performance
 from src.utils import telegram_notifier as tg
@@ -32,10 +37,22 @@ logger = get_logger("dashboard_server")
 
 _ROOT = Path(__file__).parent.parent
 _PAGE = _ROOT / "signals_dashboard.html"
+_REPORT_PAGE = _ROOT / "agent_report.html"
 
 _REFRESH_SECONDS = 30
 _MANAGEMENT_SECONDS = 5 * 60  # 1h-bar-based decisions don't need finer granularity
 _BREAKEVEN_R_BAND = 0.1  # mirrors signals_dashboard.html's JS constant of the same name
+
+# Agents: once-a-day snapshot + performance report, weekly optimizer replay.
+_AGENTS_TICK_SECONDS = 3600
+_REPORT_UTC_HOUR = 6          # send the daily performance report after this UTC hour
+_OPTIMIZER_EVERY_DAYS = 7
+_STATE_FILE = _ROOT / "agent_state.json"
+_optimizer_running = threading.Event()
+
+# Engine is considered unhealthy if it hasn't stamped a heartbeat in this long
+# (its cycle is ~15 min, so this allows one slow/missed cycle plus slack).
+_HEARTBEAT_MAX_AGE = 40 * 60
 
 app = Flask(__name__)
 CORS(app)
@@ -82,6 +99,82 @@ def api_news_refresh():
     except Exception as exc:
         logger.error(f"Manual news refresh failed: {exc}", exc_info=True)
         return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Agents: Tracker (track) / Reporter (show) / Optimizer (improve)
+# ---------------------------------------------------------------------------
+
+@app.route("/api/health")
+def api_health():
+    """Liveness probe for the supervisor and any external uptime monitor.
+    Returns HTTP 503 (not 200) when the engine heartbeat is stale, so a plain
+    status-code check is enough to detect a stuck/dead engine."""
+    hb = heartbeat.status(_HEARTBEAT_MAX_AGE)
+    try:
+        open_n = len(signal_log.get_open_sent())
+    except Exception:
+        open_n = None
+    body = {
+        "ok": hb["ok"],
+        "engine": hb,
+        "open_signals": open_n,
+        "optimizer_running": _optimizer_running.is_set(),
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+    return jsonify(body), (200 if hb["ok"] else 503)
+
+
+@app.route("/report")
+def report_page():
+    """Standalone agents dashboard (performance + recommendations)."""
+    return send_file(_REPORT_PAGE)
+
+
+@app.route("/api/tracker")
+def api_tracker():
+    """Live edge / calibration / drift analytics over closed trades."""
+    return jsonify(agent_tracker.snapshot())
+
+
+@app.route("/api/tracker/history")
+def api_tracker_history():
+    return jsonify(agent_tracker.load_history())
+
+
+@app.route("/api/tracker/equity")
+def api_tracker_equity():
+    return jsonify(agent_tracker.equity_curve())
+
+
+@app.route("/api/optimizer/recommendations")
+def api_optimizer_recommendations():
+    """Last Optimizer run's recommendations (recommend-only — never auto-applied)."""
+    return jsonify(agent_optimizer.load_recommendations())
+
+
+@app.route("/api/optimizer/run", methods=["POST"])
+def api_optimizer_run():
+    """Kick off a fresh backtest-driven Optimizer pass in the background (minutes).
+    Recommendations land in /api/optimizer/recommendations and Telegram when done."""
+    if _optimizer_running.is_set():
+        return jsonify({"status": "already_running"}), 409
+    threading.Thread(target=_run_optimizer_once, kwargs={"notify": True}, daemon=True).start()
+    return jsonify({"status": "started"}), 202
+
+
+def _run_optimizer_once(notify: bool = True) -> None:
+    if _optimizer_running.is_set():
+        return
+    _optimizer_running.set()
+    try:
+        logger.info("Optimizer run starting (backtest replay — this takes a few minutes)…")
+        res = agent_optimizer.run(notify=notify)
+        logger.info(f"Optimizer run done: {len(res.get('recommendations', []))} recommendation(s)")
+    except Exception as exc:
+        logger.error(f"Optimizer run failed: {exc}", exc_info=True)
+    finally:
+        _optimizer_running.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +238,7 @@ def _price_refresh_loop() -> None:
             # 30s. Redundant load on an API that's already been failing more
             # often lately (see yahoo_data.py's retry comment) for no benefit —
             # the data is identical for every row on the same symbol this pass.
-            df_cache: dict[str, "pd.DataFrame"] = {}
+            df_cache: dict = {}   # symbol -> DataFrame|None (pandas not imported here)
             for row in signal_log.get_open_sent():
                 symbol = row["symbol"]
                 if symbol not in df_cache:
@@ -162,20 +255,27 @@ def _price_refresh_loop() -> None:
                 idx = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
                 scan_floor_ts = row.get("stop_updated_at") or row["ts_utc"]
                 scan_floor = datetime.fromtimestamp(scan_floor_ts, tz=timezone.utc)
-                relevant = df.loc[idx >= scan_floor]
+                relevant = df.loc[idx >= scan_floor].sort_index()
                 if relevant.empty:
                     relevant = df.tail(1)
 
-                bar_high = float(relevant["high"].max())
-                bar_low = float(relevant["low"].min())
                 last_close = float(df["close"].iloc[-1])
 
-                outcome = signal_log.check_outcome(row, bar_high, bar_low)
+                # Walk the bars in chronological order so the FIRST level actually
+                # touched decides the outcome — not a whole-window max/min that
+                # would engulf both target and stop on any oscillating trade and
+                # book it a loss (the pessimistic-bias bug — see
+                # signal_log.resolve_outcome).
+                outcome = signal_log.resolve_outcome(
+                    row, relevant["high"].values, relevant["low"].values
+                )
                 signal_log.update_price(row["id"], last_close, outcome)
                 if outcome is not None:
+                    win_hi = float(relevant["high"].max())
+                    win_lo = float(relevant["low"].min())
                     logger.info(
                         f"{symbol} #{row['id']}: outcome -> {outcome} "
-                        f"(bar_high={bar_high}, bar_low={bar_low}, tp={row['take_profit']}, "
+                        f"(window_high={win_hi}, window_low={win_lo}, tp={row['take_profit']}, "
                         f"sl={row['stop_loss']})"
                     )
                     close_msg = _build_close_notification(row, outcome, last_close)
@@ -200,6 +300,67 @@ def _management_loop() -> None:
         time.sleep(_MANAGEMENT_SECONDS)
 
 
+# ---------------------------------------------------------------------------
+# Agents background loop: daily snapshot + performance report, weekly optimizer
+# ---------------------------------------------------------------------------
+
+def _load_state() -> dict:
+    try:
+        if _STATE_FILE.exists():
+            return json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.warning(f"Could not read agent state: {exc}")
+    return {}
+
+
+def _save_state(state: dict) -> None:
+    try:
+        _STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    except Exception as exc:
+        logger.warning(f"Could not write agent state: {exc}")
+
+
+def _agents_tick() -> None:
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    state = _load_state()
+
+    # Tracker: record today's compact snapshot (idempotent — overwrites same day).
+    try:
+        agent_tracker.record_daily_snapshot()
+    except Exception as exc:
+        logger.error(f"Tracker snapshot failed: {exc}")
+
+    # Reporter: one performance briefing per day, after _REPORT_UTC_HOUR.
+    if now.hour >= _REPORT_UTC_HOUR and state.get("last_report_date") != today:
+        if agent_reporter.send_daily_report():
+            state["last_report_date"] = today
+            _save_state(state)
+
+    # Optimizer: a full replay at most every _OPTIMIZER_EVERY_DAYS (heavy).
+    last_opt = state.get("last_optimizer_date")
+    due = True
+    if last_opt:
+        try:
+            due = (now - datetime.strptime(last_opt, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                   ) >= timedelta(days=_OPTIMIZER_EVERY_DAYS)
+        except Exception:
+            due = True
+    if due and now.hour >= _REPORT_UTC_HOUR and not _optimizer_running.is_set():
+        state["last_optimizer_date"] = today
+        _save_state(state)
+        threading.Thread(target=_run_optimizer_once, kwargs={"notify": True}, daemon=True).start()
+
+
+def _agents_loop() -> None:
+    while True:
+        try:
+            _agents_tick()
+        except Exception as exc:
+            logger.error(f"Agents loop error: {exc}", exc_info=True)
+        time.sleep(_AGENTS_TICK_SECONDS)
+
+
 if __name__ == "__main__":
     from src.utils.single_instance import acquire_or_exit
     acquire_or_exit("dashboard_server")
@@ -212,6 +373,10 @@ if __name__ == "__main__":
     mgmt_t = threading.Thread(target=_management_loop, daemon=True)
     mgmt_t.start()
     logger.info(f"Trade management thread started ({_MANAGEMENT_SECONDS}s interval)")
+
+    agents_t = threading.Thread(target=_agents_loop, daemon=True)
+    agents_t.start()
+    logger.info(f"Agents thread started ({_AGENTS_TICK_SECONDS}s tick) — Tracker/Reporter/Optimizer")
 
     logger.info("Starting Flask server on http://0.0.0.0:5050")
     app.run(host="0.0.0.0", port=5050, debug=False, use_reloader=False, threaded=True)

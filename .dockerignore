@@ -1,0 +1,26 @@
+# Keep the image small and secrets OUT of it (set env vars on the host instead).
+.env
+venv/
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.git/
+.pytest_cache/
+logs/
+*.log
+bot_run*.log
+dashboard_run*.log
+*.db
+*.db-wal
+*.db-shm
+locks/
+heartbeat.json
+tracker_history.json
+optimizer_recommendations.json
+agent_state.json
+news_digest.json
+dashboard_data.json
+matrix_export*.json
+scratch_matrix.json
+tests/

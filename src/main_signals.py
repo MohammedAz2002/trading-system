@@ -56,6 +56,7 @@ from src.utils.scoring import (
     MAX_SCORE,
 )
 from src.utils import signal_log
+from src.utils import heartbeat
 from src.utils import strategy_performance
 from src.utils import symbol_performance
 from src.utils import pair_performance
@@ -247,9 +248,18 @@ def _augment_with_mix(strat_names: list[str]) -> list[str]:
 # "no opinion," never a block — see TradeVerdict.checked.
 # ---------------------------------------------------------------------------
 NEWS_VETO_MIN_CONFIDENCE = 6
-_NEWS_ADJUSTMENT_CAUTION = -10.0    # risk_flag == "caution", scaled by confidence/10
-_NEWS_ADJUSTMENT_CONTRADICTS = -6.0  # supports_trade == False (and not already vetoed above)
-_NEWS_ADJUSTMENT_CONFIRMED = 4.0    # supports_trade == True and risk_flag == "none"
+# 2026-12-18: these were -10/-6/+4, sized for the old ~90-point score. After the
+# 2026-08-28 collapse to MAX_SCORE=24 they were disproportionate — a single
+# "caution" subtracted ~40% of the whole scale and could unilaterally drop a
+# signal below MIN_SCORE_TO_SEND, contradicting this check's own "only nudges a
+# few points, never replaces technicals" intent. Re-expressed as the SAME
+# fractions of the live scale (~11% / ~7% / ~4.5%) so they stay proportionate to
+# whatever MAX_SCORE is, and are still further scaled by confidence/10 at the
+# call site. The strong "avoid at confidence>=6" case remains a hard veto below,
+# unaffected by this rescale — that one is meant to be decisive.
+_NEWS_ADJUSTMENT_CAUTION = -0.11 * MAX_SCORE     # risk_flag == "caution", scaled by confidence/10
+_NEWS_ADJUSTMENT_CONTRADICTS = -0.07 * MAX_SCORE  # supports_trade == False (and not already vetoed above)
+_NEWS_ADJUSTMENT_CONFIRMED = 0.045 * MAX_SCORE   # supports_trade == True and risk_flag == "none"
 
 
 def _get_trade_verdict(
@@ -1131,6 +1141,11 @@ def main() -> None:
                 logger.error(f"Cycle error for {symbol}: {exc}", exc_info=True)
 
         elapsed   = time.time() - cycle_start
+        # Liveness stamp for the supervisor / /api/health: written at the END of
+        # every cycle so a hung fetch/scoring pass (process up but not working)
+        # shows up as a stale heartbeat, not a false "alive".
+        heartbeat.beat("main_signals", extra={"cycle_seconds": round(elapsed, 1),
+                                              "symbols": len(SYMBOLS)})
         sleep_for = max(10, CYCLE_SECONDS - elapsed)
         logger.info(f"Cycle done in {elapsed:.0f}s. Sleeping {sleep_for:.0f}s.")
         time.sleep(sleep_for)

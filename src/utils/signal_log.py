@@ -284,22 +284,15 @@ def r_multiple(row: dict) -> float:
     return round(realized / original_risk, 3)
 
 
-def check_outcome(row: dict, bar_high: float, bar_low: float) -> Optional[str]:
-    """
-    Return the new outcome ('hit_tp'|'hit_sl'|'expired'), or None if still open.
+def _bar_hit(row: dict, bar_high: float, bar_low: float) -> Optional[str]:
+    """Which level a SINGLE bar's high/low range touches: 'hit_tp' | 'hit_sl' | None.
 
-    Args:
-        row:      Signal row (needs direction, take_profit, stop_loss, ts_utc).
-        bar_high: Highest high across every bar since the signal was created
-                   (not just the latest close — a level can be touched intrabar
-                   and the price can close back inside without the close itself
-                   ever crossing it).
-        bar_low:  Lowest low across the same window.
-
-    If both the target and the stop fall inside the high/low range, we can't tell
-    from OHLC alone which was touched first intrabar — treat it as the stop, since
-    assuming the worse outcome is the safe default for a risk system.
-    """
+    If one bar's range contains BOTH the target and the stop, OHLC alone can't
+    tell which was touched first within that bar — treat it as the stop (assume
+    the worse outcome, the safe default for a risk system). This same-bar case is
+    the only genuine ambiguity; resolve_outcome() below walks bars in order so it
+    almost never arises in practice (it used to be forced on every oscillating
+    trade by aggregating the whole window's high/low into one range)."""
     direction = row["direction"]
     tp = row["take_profit"]
     sl = row["stop_loss"]
@@ -312,9 +305,62 @@ def check_outcome(row: dict, bar_high: float, bar_low: float) -> Optional[str]:
         tp_hit = bar_low <= tp
 
     if sl_hit:
-        return "hit_sl"
+        return "hit_sl"   # also covers the both-hit same-bar ambiguity
     if tp_hit:
         return "hit_tp"
+    return None
+
+
+def check_outcome(row: dict, bar_high: float, bar_low: float) -> Optional[str]:
+    """
+    Return the new outcome ('hit_tp'|'hit_sl'|'expired'), or None if still open,
+    from a single aggregated high/low range.
+
+    Prefer resolve_outcome() for live checking — it walks individual bars in
+    chronological order and so doesn't suffer the whole-window aggregation bias
+    (see that function). This single-range form is kept as the low-level primitive
+    (and for callers/tests that genuinely have just one bar or one range).
+
+    Args:
+        row:      Signal row (needs direction, take_profit, stop_loss, ts_utc).
+        bar_high: Highest high of the range being tested.
+        bar_low:  Lowest low of the range being tested.
+    """
+    hit = _bar_hit(row, bar_high, bar_low)
+    if hit is not None:
+        return hit
+    if time.time() - row["ts_utc"] > _EXPIRE_SECONDS:
+        return "expired"
+    return None
+
+
+def resolve_outcome(row: dict, highs, lows) -> Optional[str]:
+    """
+    Return the new outcome ('hit_tp'|'hit_sl'|'expired'), or None if still open,
+    by scanning bars in CHRONOLOGICAL order (oldest first).
+
+    The first bar to touch either the target or the stop decides the outcome — so
+    a trade that reaches its target and only later dips back toward the stop is
+    correctly booked a win, and vice-versa. Only when a single bar's own range
+    straddles both levels is the result genuinely ambiguous on OHLC data, and only
+    then does the conservative "assume the stop" rule apply (see _bar_hit).
+
+    This replaces the previous approach of collapsing the whole window into one
+    (max_high, min_low) range before calling check_outcome(): that aggregation
+    labelled essentially every multi-hour oscillating trade a loss, because the
+    cumulative high/low engulfed both levels regardless of which was actually
+    reached first — a systematic pessimistic bias that fed straight into every
+    expectancy/edge calculation downstream (symbol_performance, pair_performance).
+
+    Args:
+        row:   Signal row (needs direction, take_profit, stop_loss, ts_utc).
+        highs: Sequence of bar highs, oldest first.
+        lows:  Sequence of bar lows, same length/order as highs.
+    """
+    for h, l in zip(highs, lows):
+        hit = _bar_hit(row, float(h), float(l))
+        if hit is not None:
+            return hit
     if time.time() - row["ts_utc"] > _EXPIRE_SECONDS:
         return "expired"
     return None

@@ -23,6 +23,11 @@ signals.db-shm
 signals_archive_*.db
 dashboard_data.json
 news_digest.json
+tracker_history.json
+optimizer_recommendations.json
+agent_state.json
+heartbeat.json
+heartbeat.tmp
 matrix_export*.json
 scratch_matrix.json
 locks/

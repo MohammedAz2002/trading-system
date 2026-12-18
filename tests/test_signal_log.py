@@ -164,3 +164,50 @@ class TestCheckOutcome:
     def test_not_yet_expired(self):
         row = self._row(direction="long", ts_offset=10 * 3600)
         assert signal_log.check_outcome(row, bar_high=105.0, bar_low=100.0) is None
+
+
+class TestResolveOutcome:
+    """Chronological bar-by-bar resolution — the fix for the whole-window
+    aggregation bias that labelled every oscillating trade a loss."""
+
+    def _row(self, direction="long", tp=115.0, sl=95.0, ts_offset=0.0):
+        return {"direction": direction, "take_profit": tp, "stop_loss": sl,
+                "ts_utc": time.time() - ts_offset}
+
+    def test_tp_touched_first_is_a_win_even_if_sl_touched_later(self):
+        """A long that reaches target, then later dips to the stop, is a WIN —
+        the bar that hit TP came first. The old max/min aggregation booked this
+        a loss because the cumulative range engulfed both levels."""
+        row = self._row(direction="long")
+        highs = [110.0, 116.0, 112.0, 100.0]   # bar 2 hits TP (>=115)
+        lows  = [108.0, 112.0, 100.0, 94.0]    # bar 4 hits SL (<=95), but later
+        assert signal_log.resolve_outcome(row, highs, lows) == "hit_tp"
+
+    def test_sl_touched_first_is_a_loss_even_if_tp_touched_later(self):
+        row = self._row(direction="long")
+        highs = [100.0, 101.0, 116.0]          # bar 3 hits TP, but later
+        lows  = [98.0, 94.0, 110.0]            # bar 2 hits SL (<=95) first
+        assert signal_log.resolve_outcome(row, highs, lows) == "hit_sl"
+
+    def test_same_bar_straddle_is_conservative_stop(self):
+        """Only genuine ambiguity: one bar whose own range covers both levels."""
+        row = self._row(direction="long")
+        assert signal_log.resolve_outcome(row, [120.0], [90.0]) == "hit_sl"
+
+    def test_short_tp_first_is_a_win(self):
+        row = self._row(direction="short", tp=95.0, sl=115.0)
+        highs = [100.0, 101.0, 116.0]          # bar 3 hits SL (>=115), but later
+        lows  = [98.0, 94.0, 110.0]            # bar 2 hits TP (<=95) first
+        assert signal_log.resolve_outcome(row, highs, lows) == "hit_tp"
+
+    def test_no_touch_still_open(self):
+        row = self._row(direction="long")
+        assert signal_log.resolve_outcome(row, [105.0, 106.0], [100.0, 101.0]) is None
+
+    def test_no_touch_past_window_expires(self):
+        row = self._row(direction="long", ts_offset=97 * 3600)
+        assert signal_log.resolve_outcome(row, [105.0], [100.0]) == "expired"
+
+    def test_empty_bars_is_open(self):
+        row = self._row(direction="long")
+        assert signal_log.resolve_outcome(row, [], []) is None

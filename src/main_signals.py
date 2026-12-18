@@ -105,12 +105,14 @@ _DIGEST_TZ = pytz.timezone("Asia/Jerusalem")
 # (2026-08-11) rather than a broken edge — worth letting that fix prove out on
 # BTC's real volume before cutting a symbol with a working hit rate.
 SYMBOLS = [
-    # Commodities / metals
-    "XAUUSD",
     # Crypto (24/7 — all strategies run, volume is real)
     "BTC", "ETH", "XRP",
     # Forex
     "EURUSD", "GBPUSD", "USDJPY",
+    # XAUUSD (gold) removed 2026-12-18 per Optimizer backtest (user-approved):
+    # net -0.06R over 302 simulated trades (gold longs -0.44R/120). It was the
+    # single biggest drag; dropping it also retires the Momentum/VolumeBreakout/
+    # long-side gold warnings the same run flagged.
 ]
 
 VOLUME_STRATEGIES = {"Breakout", "VolumeBreakout", "SmartMoneyFlow", "Breakout_Sensitive", "BBSqueezeBreakout"}
@@ -544,8 +546,15 @@ def build_strategies() -> list:
         s for s in liquidity_sweep.SUPPORTED_SYMBOLS if s != "XPTUSD"
     ]  # 22% win, -0.39R avg (n=9)
     liquidity_sweep_wide.SUPPORTED_SYMBOLS = [
-        s for s in liquidity_sweep_wide.SUPPORTED_SYMBOLS if s != "XPTUSD"
-    ]  # 12% win, -0.56R avg (n=8) — keeps BTC (+0.37R, n=6)
+        s for s in liquidity_sweep_wide.SUPPORTED_SYMBOLS if s not in {
+            "XPTUSD",  # 12% win, -0.56R avg (n=8)
+            # 2026-12-18 Optimizer backtest (recommend-only, user-approved): this
+            # wide variant is clearly negative across all three — XRP -0.55R (n=25),
+            # ETH -0.33R (n=33), USDJPY -0.31R (n=42). Keeps BTC (+0.37R live, n=6)
+            # and the forex majors it isn't shown to lose on.
+            "XRP", "ETH", "USDJPY",
+        }
+    ]
 
     return [
         TrendFollowingStrategy(rm),

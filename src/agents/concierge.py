@@ -40,7 +40,7 @@ _BASE_RULES = (
 
 # role key -> (display name, what this agent is / its skill)
 AGENTS = {
-    "lead":        ("Alex", "the desk lead. Give the bottom line, summarise what was changed and what's planned, and keep it strategic."),
+    "lead":        ("Alex", "the desk MANAGER. Be a real leader: say plainly whether we're making money (if the edge is flat/negative, say so), name the biggest problem, make a clear decision/recommendation, summarise what changed and what's planned, and tell the owner the one thing to approve or do next. Never sugar-coat."),
     "performance": ("Maya", "the performance analyst. Talk about the bot's own results: trades, win rate, expectancy, total R, drawdown, edge trend."),
     "risk":        ("Sam", "the risk manager. Talk about open positions, exposure, losing streaks and drawdown; flag anything that needs attention."),
     "strategy":    ("Quinn", "the strategist. Talk about which strategies/markets work or don't and what to improve, using the recommendations."),

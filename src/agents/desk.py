@@ -220,7 +220,14 @@ def _fallback_conclusion(data: dict) -> str:
     if o["trades"]:
         bits.append(f"Running edge {_r(o['expectancy_r'])} over {o['trades']} ({drift}).")
     if data["losing_streak"] >= _LOSING_STREAK_FLAG:
-        bits.append("Watch the losing streak.")
+        bits.append(f"We're on a {data['losing_streak']}-trade losing streak.")
+    # Manager's call.
+    if o["trades"] and o["expectancy_r"] <= 0.02:
+        bits.append("My call: no proven edge yet — stay on paper and freeze the rules "
+                    "until forward results (after costs) are clearly positive.")
+    elif o["trades"]:
+        bits.append("My call: edge is thin but holding — keep it on paper and let more "
+                    "closed trades confirm it before sizing up.")
     return " ".join(bits)
 
 
@@ -240,9 +247,12 @@ def lead_conclusion(data: dict, news_analyzer=None) -> str:
         items = (data["recs"] or {}).get("recommendations", [])
         top_fix = items[0]["title"] if items else "none"
         prompt = (
-            "You are Alex, the lead of a small algorithmic trading desk, briefing the owner at "
-            "end of day. In 2-3 sentences, plain English, no markdown, give the bottom line and the "
-            "single thing to focus on. Use ONLY these facts, invent nothing:\n"
+            "You are Alex, the MANAGER of a small algorithmic trading desk, briefing the owner at "
+            "end of day. Act like a real desk lead, not a cheerleader: (1) state plainly whether "
+            "we are actually making money or not — if the edge is flat/negative, say so directly; "
+            "(2) name the single biggest problem; (3) make ONE clear recommendation or decision; "
+            "(4) end with the one thing you need the owner to approve or do next. 3-4 sentences, "
+            "plain English, no markdown. Use ONLY these facts, invent nothing:\n"
             f"Closed today: {len(data['closed_today'])} trades, {data['today_r']:+.2f}R. "
             f"Open now: {len(data['open_rows'])}. New signals today: {len(data['sent_today'])}.\n"
             f"All-time: {o['trades']} trades, win {o['win_rate']:.0%}, expectancy {o['expectancy_r']:+.3f}R, "

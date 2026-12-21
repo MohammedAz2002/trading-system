@@ -40,6 +40,26 @@ def send(text: str, retries: int = 3) -> bool:
     return False
 
 
+def get_updates(offset: int = 0, timeout: int = 25) -> list:
+    """Long-poll Telegram for incoming messages (for the two-way 'Ask' agent).
+    Returns a list of update dicts (possibly empty). Never raises — on any error
+    returns []. Only one process should poll getUpdates per bot token at a time;
+    sending (send()) from other processes concurrently is fine."""
+    if not BOT_TOKEN:
+        return []
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/getUpdates"
+    try:
+        r = requests.get(url, params={"offset": offset, "timeout": timeout},
+                         timeout=timeout + 10)
+        if r.status_code != 200:
+            logger.warning(f"getUpdates HTTP {r.status_code}: {r.text[:200]}")
+            return []
+        return r.json().get("result", []) or []
+    except Exception as exc:
+        logger.warning(f"getUpdates failed: {exc}")
+        return []
+
+
 def _esc(text: str) -> str:
     """Escape HTML special chars so Telegram doesn't reject the message."""
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

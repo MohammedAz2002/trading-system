@@ -41,6 +41,7 @@ logger = get_logger("supervisor")
 _CHILDREN = {
     "engine": [sys.executable, "-u", "-m", "src.main_signals"],
     "dashboard": [sys.executable, "-u", "-m", "src.dashboard_server"],
+    "concierge": [sys.executable, "-u", "-m", "src.concierge_bot"],
 }
 
 CHECK_INTERVAL = 20            # seconds between health checks
@@ -189,10 +190,14 @@ def main() -> None:
                 logger.info("Sent periodic health summary")
                 last_status = time.time()
     finally:
+        # A clean shutdown is almost always a routine redeploy/restart (the host
+        # sends SIGTERM, then a new copy starts right back up), so this is NOT
+        # Telegram-worthy — it was just noise on every deploy. Real problems
+        # (a child crashing or hanging) still alert via _restart(). Log only.
         logger.info("Supervisor shutting down children…")
         for child in children.values():
             _stop(child)
-        tg.send("🔴 <b>Supervisor stopped</b> — engine and dashboard were shut down.")
+        logger.info("Supervisor stopped — children shut down.")
 
 
 if __name__ == "__main__":

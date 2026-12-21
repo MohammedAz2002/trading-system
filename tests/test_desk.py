@@ -96,3 +96,16 @@ def test_build_briefing_fallback_no_ai():
     b = desk.build_briefing(data=data, include_ai=False)
     assert b["conclusion"] and isinstance(b["conclusion"], str)
     assert set(b) >= {"conclusion", "performance", "risk", "strategy", "macro", "date"}
+
+
+def test_tracker_filters_retired_symbols(monkeypatch):
+    from src.agents import tracker
+    now = time.time()
+    rows = [
+        _closed_row(1, "BTC", "long", "hit_tp", 100, 95, 115, 3.0, now),
+        _closed_row(2, "GOOGL", "long", "hit_sl", 100, 90, 130, 3.0, now),  # retired
+    ]
+    monkeypatch.setattr(tracker.signal_log, "get_recent", lambda limit=5000: rows)
+    monkeypatch.setattr(tracker, "_current_live_symbols", lambda: {"BTC"})
+    trades = tracker.live_trades()
+    assert [t["symbol"] for t in trades] == ["BTC"]

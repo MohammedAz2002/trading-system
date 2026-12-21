@@ -1,19 +1,20 @@
 # Signal Bot — Multi-Strategy Trading Signals via Telegram
 
-Signals-only bot. Every ~15 minutes it pulls live **1-hour** bars from Yahoo
-Finance for 7 instruments, runs a battery of strategies, scores the survivors,
+Signals-only bot. On a short cycle it pulls live **1-hour** bars from Yahoo
+Finance for 6 instruments, runs a battery of strategies, scores the survivors,
 and sends high-conviction signals to Telegram. **No orders are placed** — you
 decide whether to act on each signal and mirror it on your own broker.
 
-On top of the signal engine run three in-bot **agents** — Tracker, Reporter,
-Optimizer — that measure the live edge, show it, and propose improvements for
-your approval (see [Agents](#agents)).
+On top of the signal engine runs a small **team of in-bot agents** that measure
+the live edge, report it as a single daily briefing, propose improvements for
+your approval, and answer you in Telegram — you can even address each specialist
+by name or have them discuss a question together (see [Agents](#agents)). The
+whole thing is built to run **24/7 in the cloud** (see [Running 24/7](#running-247)).
 
-## Symbols (7)
+## Symbols (6)
 
 | Symbol  | Type              | Yahoo Ticker | Session |
 |---------|-------------------|--------------|---------|
-| XAUUSD  | Gold Futures      | GC=F         | 24/5    |
 | BTC     | Crypto (Bitcoin)  | BTC-USD      | 24/7    |
 | ETH     | Crypto (Ethereum) | ETH-USD      | 24/7    |
 | XRP     | Crypto (Ripple)   | XRP-USD      | 24/7    |
@@ -21,9 +22,12 @@ your approval (see [Agents](#agents)).
 | GBPUSD  | Forex             | GBPUSD=X     | 24/5    |
 | USDJPY  | Forex             | USDJPY=X     | 24/5    |
 
-Symbols with a consistently negative live edge (XPTUSD, SOL, INTC, GOOGL) were
-retired — see the comment block in `src/main_signals.py`. The Optimizer agent
-re-checks this against history and will flag a symbol to add or drop.
+Symbols with a consistently negative edge were retired — most recently
+**XAUUSD** (gold), dropped 2026-12-18 on the Optimizer's evidence (net negative
+over 300+ backtested trades); earlier XPTUSD, SOL, INTC, GOOGL. See the comment
+block in `src/main_signals.py`. The `LiquiditySweep_Wide` strategy is also
+restricted to BTC/EUR/GBP (it lost on the others). Live analytics are scoped to
+the current symbols, so stats never report on a retired market.
 
 ## How a signal is decided
 
@@ -46,8 +50,9 @@ then clear a **conviction score**, then clear the **proven-edge gate**:
    (≥0.10R) over ≥10 closed trades. This is the main selectivity lever.
 
 Per-strategy and per-symbol live performance (`strategy_performance.py`,
-`symbol_performance.py`) **down-weight** — never auto-disable — and raise a
-one-time Telegram notice for you to review.
+`symbol_performance.py`) **down-weight** — never auto-disable — any
+under-performers; they're reported together in a single consolidated daily
+Telegram notice (not one message each).
 
 ## Strategies
 
@@ -67,19 +72,35 @@ For BTC / ETH / XRP each signal also checks:
 
 ## Agents
 
-Three software agents run inside the dashboard process (`src/agents/`), built on
-a shared pure analytics core (`analytics.py`) and a no-lookahead **backtest
-engine** (`src/backtest/engine.py`).
+A team of software agents runs inside the bot (`src/agents/`), built on a shared
+pure analytics core (`analytics.py`) and a no-lookahead **backtest engine**
+(`src/backtest/engine.py`). All are **read-only** with respect to trading — they
+report and recommend, never place or change a trade — and every AI call fails
+open to plain data if Gemini is unavailable.
 
 | Agent | Role | Where it shows up |
 |-------|------|-------------------|
-| **Tracker** | Measures the live edge: expectancy / win-rate / drawdown overall and by symbol, direction, strategy, (symbol,strategy) pair, daily-trend; score **calibration**; and edge **drift**. Records a daily snapshot for long-term trend. | `/api/tracker`, `/api/tracker/history`, `/api/tracker/equity` |
-| **Reporter** | Turns the Tracker snapshot into a daily Telegram performance briefing (+ an optional Gemini-written narrative). | Telegram, `/report` page |
-| **Optimizer** | Replays months of history through the real engine and proposes **evidence-backed changes** (drop/add a symbol, restrict a weak pair, raise the score bar, direction skew). **Recommend-only — it never edits config or trades.** | `/report` page, `/api/optimizer/recommendations`, Telegram |
+| **Tracker** | Measures the live edge (scoped to current symbols): expectancy / win-rate / drawdown overall and by symbol, direction, strategy, pair, daily-trend; score **calibration**; edge **drift**; daily snapshot history. | `/api/tracker*` |
+| **Optimizer** | Replays history through the real engine and proposes **evidence-backed changes** (drop/add a symbol, restrict a weak pair, direction skew). **Recommend-only.** Weekly, or on demand. | `/report`, `/api/optimizer/*`, the Desk |
+| **The Desk** | Convenes the team once a day into **one** short Telegram briefing — Maya (performance), Sam (risk + open trades by #id), Quinn (strategy/weak points), Nova (macro), Alex (lead conclusion). Replaces the old scattered messages. | Telegram, `/api/desk`, `POST /api/desk/run` |
+| **Concierge** | Two-way chat: message the bot and a specialist answers, grounded in live data. Address anyone by name — Alex (lead), Maya, Sam, Quinn, Nova (markets, with **live web search** for any ticker). Only the configured chat id is answered. | Telegram (`src/concierge_bot.py`) |
+| **Roundtable** | The agents **confer**: each sees the discussion so far and responds, then Alex concludes. | Telegram `/huddle [topic]` |
 
-The Optimizer runs weekly in the background (and on demand via the **Run
-Optimizer** button on `/report`). It runs one expensive replay and then answers
-every "what-if" analytically on that trade set.
+The **Reporter** (`reporter.py`) still builds the underlying performance summary
+used by the Desk. A **decisions log** (`decisions.py`) lets the lead answer "what
+did we change / what's planned". The Optimizer runs one expensive replay weekly
+and answers every "what-if" analytically on that trade set.
+
+### Talking to the team (Telegram)
+
+```
+what's open?                      -> Alex (lead), by default
+Maya, how are we doing this week? -> performance
+Sam, what's our risk right now?   -> risk
+Nova, what about Nvidia?          -> markets & news, with live web search
+/huddle are we too exposed?       -> the whole team discusses, Alex concludes
+/brief                            -> full daily briefing on demand
+```
 
 ### Backtest engine
 
@@ -109,12 +130,39 @@ Configure `.env` (git-ignored): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
 ## Run
 
 ```bash
-python -m src.main_signals        # the signal engine (sends to Telegram)
-python -m src.dashboard_server    # dashboard + agents  ->  http://localhost:5050
+python -m src.supervisor          # RECOMMENDED: runs + babysits everything
 ```
 
-The dashboard serves the signals view at `/` and the **agents report**
-(performance + recommendations) at `/report`.
+The **supervisor** is the single entry point: it launches and keeps alive the
+engine, the dashboard/agents, and the two-way chat bot, restarting any that
+crash or hang and alerting you on Telegram. Don't also start the pieces by hand
+alongside it (each takes a single-instance lock). To run them individually:
+
+```bash
+python -m src.main_signals        # the signal engine (sends to Telegram)
+python -m src.dashboard_server    # dashboard + agents  ->  http://localhost:5050
+python -m src.concierge_bot       # the two-way "Ask the team" chat bot
+```
+
+The dashboard serves the signals view at `/`, the **agents report** at
+`/report`, and a health check at `/api/health` (HTTP 503 if the engine stalls).
+
+## Running 24/7
+
+Built to run around the clock on an always-on host — even with your PC off.
+
+- **Supervisor + heartbeat + `/api/health`:** the engine stamps a heartbeat each
+  cycle; the supervisor restarts it if it crashes *or* hangs, and sends Telegram
+  alerts on crash/recovery plus a once-a-day "all healthy".
+- **Persistence:** all data (the SQLite DB and agent state) lives under
+  **`DATA_DIR`** (default: project root; set it to a mounted volume in the
+  cloud). On first boot the supervisor seeds `signals.db` from `seed/signals.db`
+  so a fresh volume starts with real history instead of an empty-DB deadlock.
+  The startup Telegram message reports whether storage is persistent.
+- **Deploy:** `Dockerfile`, `Procfile` (`worker: python -m src.supervisor`) and
+  `runtime.txt` are included. Full step-by-step for Railway / a VPS / Docker is
+  in [`DEPLOY.md`](DEPLOY.md). On Railway: add a Volume at `/data` and set
+  `DATA_DIR=/data`; set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GEMINI_API_KEY`.
 
 ## Tests
 
@@ -122,15 +170,18 @@ The dashboard serves the signals view at `/` and the **agents report**
 python -m pytest tests/ -q --ignore=tests/archive
 ```
 
-257 tests covering indicators, strategies, risk manager, signal log (incl. the
+294 tests covering indicators, strategies, risk manager, signal log (incl. the
 bar-by-bar outcome resolver), scoring, trade management, the backtest engine,
-and the agents. (`tests/archive/` holds legacy async scripts that need extra
+the agents (tracker/desk/optimizer/concierge/roundtable), persistence/seeding
+and the heartbeat. (`tests/archive/` holds legacy async scripts that need extra
 plugins — not part of the suite.)
 
 ## Architecture
 
 ```
-src/main_signals.py            — signal engine (15-min cycle, 1h bars)
+src/supervisor.py              — 24/7 entry point: launches + restarts the children, alerts
+src/main_signals.py            — signal engine (short cycle, 1h bars)
+src/concierge_bot.py           — two-way Telegram listener (the "Ask the team" bot)
 src/data/yahoo_data.py         — Yahoo fetcher (1h / 4h / daily, retries)
 src/indicators/technical.py    — EMA, RSI, ADX, BB, Donchian, ATR, OBV, MACD, VWAP, swings
 src/strategies/                — strategy implementations (+ parameter variants)
@@ -139,10 +190,14 @@ src/utils/pair_performance.py  — per-(symbol,strategy) proven-edge gate
 src/utils/*_performance.py     — adaptive down-weighting (strategy / symbol)
 src/utils/trade_management.py  — breakeven / trailing / thesis-invalidation (advisory)
 src/utils/signal_log.py        — SQLite store + bar-by-bar outcome resolver
+src/utils/heartbeat.py         — liveness heartbeat (alive vs hung)
+src/utils/paths.py             — DATA_DIR resolver + first-boot DB seeding
 src/models/news_analyzer.py    — grounded Gemini news (blackout, veto, morning digest)
 src/backtest/engine.py         — no-lookahead replay engine
-src/agents/                    — analytics, tracker, reporter, optimizer
+src/agents/                    — analytics, tracker, reporter, optimizer,
+                                 desk, concierge, roundtable, decisions
 src/dashboard_server.py        — Flask dashboard + agent endpoints + background loops
+seed/signals.db                — history snapshot to seed a fresh cloud volume
 ```
 
 > Legacy, not used by the signal path: `src/main.py`, `src/web_api.py`,

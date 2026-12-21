@@ -32,9 +32,26 @@ HISTORY_FILE = data_path("tracker_history.json")
 _MAX_ROWS = 5000   # same scan depth the live performance modules use
 
 
+def _current_live_symbols():
+    """The set of symbols the bot trades right now, or None if it can't be
+    determined. Lazy import so this stays cheap and avoids an import cycle."""
+    try:
+        from src.main_signals import SYMBOLS
+        return set(SYMBOLS)
+    except Exception:
+        return None
+
+
 def live_trades() -> list[dict]:
-    """Every live SENT + CLOSED trade, normalised for the analytics core."""
-    return analytics.from_live_rows(signal_log.get_recent(limit=_MAX_ROWS))
+    """Every live SENT + CLOSED trade, normalised for the analytics core —
+    restricted to symbols currently traded, so performance stats and the Desk's
+    best/worst don't keep reporting on retired markets (e.g. GOOGL, XAUUSD) that
+    still sit in the history."""
+    trades = analytics.from_live_rows(signal_log.get_recent(limit=_MAX_ROWS))
+    current = _current_live_symbols()
+    if current is not None:
+        trades = [t for t in trades if t["symbol"] in current]
+    return trades
 
 
 def snapshot(min_pair_n: int = 5) -> dict:

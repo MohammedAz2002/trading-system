@@ -168,7 +168,14 @@ def main() -> None:
 
     children = {name: Child(name=name, argv=argv) for name, argv in _CHILDREN.items()}
 
+    persistent = paths.DATA_DIR != paths._PROJECT_ROOT
+    if persistent:
+        storage = f"💾 Storage: <code>{paths.DATA_DIR}</code> (persistent ✓)"
+    else:
+        storage = (f"⚠️ Storage: <code>{paths.DATA_DIR}</code> (EPHEMERAL — add a Railway "
+                   f"Volume mounted at /data and set DATA_DIR=/data so memory survives restarts)")
     tg.send(f"🟢 <b>Supervisor online</b> — keeping {', '.join(children)} running 24/7.\n"
+            f"{storage}\n"
             f"You'll get an alert if anything crashes, hangs, or recovers.")
     logger.info(f"Supervisor starting children: {list(children)}")
     for child in children.values():

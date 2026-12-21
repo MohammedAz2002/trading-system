@@ -629,12 +629,15 @@ def _refresh_strategy_performance(
     strategies: list,
     last_perf_warned: dict[str, str],
     today_utc_str: str,
+    warnings_out: "list | None" = None,
 ) -> dict[str, float]:
     """
     Recompute each strategy's live-performance multiplier from closed trades in
-    signals.db (src/utils/strategy_performance.py) and send a one-time-per-day
-    Telegram notice for any strategy whose results have turned bad enough to
-    warrant a look — down-weighted automatically, never auto-disabled.
+    signals.db (src/utils/strategy_performance.py). Any strategy that has turned
+    bad enough to warrant a look (down-weighted automatically, never auto-disabled)
+    contributes ONE compact line to `warnings_out` — the caller sends a single
+    consolidated message rather than one Telegram message per strategy, which used
+    to flood ~12 alerts in a burst on every (re)start.
     """
     try:
         perf = strategy_performance.get_all_performance([s.name for s in strategies])
@@ -650,12 +653,11 @@ def _refresh_strategy_performance(
                 + (f" ⚠️ {p.warn_reason}" if p.should_warn else "")
             )
         if p.should_warn and last_perf_warned.get(name) != today_utc_str:
-            tg.send(
-                f"⚠️ <b>{name}</b>: {p.warn_reason}\n"
-                f"Trades: {p.trades} | Win rate: {p.win_rate:.0%} | "
-                f"Expectancy: {p.expectancy_r:+.2f}R\n"
-                f"Down-weighted to {p.multiplier:.2f}x — still active, consider reviewing."
-            )
+            if warnings_out is not None:
+                warnings_out.append(
+                    f"• <b>{name}</b>: {p.warn_reason} "
+                    f"({p.win_rate:.0%} win, {p.expectancy_r:+.2f}R → ×{p.multiplier:.2f})"
+                )
             last_perf_warned[name] = today_utc_str
 
     return {name: p.multiplier for name, p in perf.items()}
@@ -680,11 +682,13 @@ def _refresh_symbol_performance(
     symbols: list[str],
     last_perf_warned: dict[str, str],
     today_utc_str: str,
+    warnings_out: "list | None" = None,
 ) -> dict[str, float]:
     """Same idea as _refresh_strategy_performance(), sliced by symbol instead of
     strategy (src/utils/symbol_performance.py) — down-weighted automatically,
     never auto-disabled. `last_perf_warned` is a separate dict from the
-    strategy one (caller passes symbol_last_warned) since names could collide."""
+    strategy one (caller passes symbol_last_warned) since names could collide.
+    Appends compact lines to `warnings_out` instead of sending per-symbol."""
     try:
         perf = symbol_performance.get_all_performance(symbols)
     except Exception as exc:
@@ -699,12 +703,11 @@ def _refresh_symbol_performance(
                 + (f" ⚠️ {p.warn_reason}" if p.should_warn else "")
             )
         if p.should_warn and last_perf_warned.get(name) != today_utc_str:
-            tg.send(
-                f"⚠️ <b>{name}</b>: {p.warn_reason}\n"
-                f"Trades: {p.trades} | Win rate: {p.win_rate:.0%} | "
-                f"Expectancy: {p.expectancy_r:+.2f}R\n"
-                f"Down-weighted to {p.multiplier:.2f}x — still active, consider reviewing."
-            )
+            if warnings_out is not None:
+                warnings_out.append(
+                    f"• <b>{name}</b>: {p.warn_reason} "
+                    f"({p.win_rate:.0%} win, {p.expectancy_r:+.2f}R → ×{p.multiplier:.2f})"
+                )
             last_perf_warned[name] = today_utc_str
 
     return {name: p.multiplier for name, p in perf.items()}
@@ -775,13 +778,21 @@ def main() -> None:
 
         # ── Daily strategy-performance refresh (adaptive confluence weighting) ──
         if last_perf_date != today_utc_str:
+            perf_warnings: list[str] = []
             strategy_multipliers = _refresh_strategy_performance(
-                strategies, last_perf_warned, today_utc_str
+                strategies, last_perf_warned, today_utc_str, perf_warnings
             )
             symbol_multipliers = _refresh_symbol_performance(
-                SYMBOLS, symbol_last_warned, today_utc_str
+                SYMBOLS, symbol_last_warned, today_utc_str, perf_warnings
             )
             pair_perf = _refresh_pair_performance(SYMBOLS)
+            # One consolidated notice per day instead of ~16 separate messages.
+            if perf_warnings:
+                tg.send(
+                    "⚠️ <b>Underperformers auto-down-weighted</b> "
+                    f"({len(perf_warnings)}) — still active, review when you can:\n"
+                    + "\n".join(perf_warnings)
+                )
             last_perf_date = today_utc_str
 
         for symbol in SYMBOLS:

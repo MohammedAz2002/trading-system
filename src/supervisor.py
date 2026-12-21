@@ -44,7 +44,7 @@ _CHILDREN = {
 }
 
 CHECK_INTERVAL = 20            # seconds between health checks
-STATUS_EVERY = 12 * 3600       # seconds between "all healthy" Telegram summaries
+STATUS_EVERY = 24 * 3600       # seconds between "all healthy" Telegram summaries (once/day)
 HANG_THRESHOLD = 40 * 60       # engine heartbeat older than this = stuck
 HANG_GRACE = 30 * 60           # don't judge a child hung until this long after (re)start
 RESTART_BACKOFF = [5, 15, 30, 60, 120, 300]   # seconds, indexed by recent restart count
